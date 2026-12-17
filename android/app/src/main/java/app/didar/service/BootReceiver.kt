@@ -9,6 +9,6 @@ import app.didar.DidarApp
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as DidarApp
-        if (app.prefs.isRegistered) PresenceService.start(context)
+        if (app.prefs.isRegistered) PresenceService.start(context, fromForeground = false)
     }
 }

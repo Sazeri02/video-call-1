@@ -73,7 +73,9 @@ class MainActivity : ComponentActivity() {
         batteryCardDismissed = getSharedPreferences("ui", MODE_PRIVATE).getBoolean("battery_dismissed", false)
         if (registered) {
             app.signaling.start()
-            PresenceService.start(this)
+            // After the first frame, so a slow cold start can't miss the
+            // foreground-service deadline.
+            window.decorView.post { PresenceService.start(this) }
         }
         setContent {
             DidarTheme {

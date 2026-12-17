@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -69,7 +70,7 @@ class Signaling(private val api: Api, private val nameProvider: () -> String?) {
     }
 
     suspend fun refreshIce(): List<IceServerConfig> {
-        val fresh = try { api.ice() } catch (e: Exception) { null }
+        val fresh = withContext(Dispatchers.IO) { try { api.ice() } catch (e: Exception) { null } }
         if (!fresh.isNullOrEmpty()) _iceServers.value = fresh
         return _iceServers.value
     }
@@ -156,11 +157,15 @@ class Signaling(private val api: Api, private val nameProvider: () -> String?) {
         if (ok != true) Log.w(TAG, "dropped ${msgs.size} message(s) to $to")
     }
 
-    suspend fun users(): List<OnlineUser>? = try {
-        ensureRegistered()
-        api.users()
-    } catch (e: Exception) {
-        null
+    /** Network I/O: always off the main thread. */
+    suspend fun users(): List<OnlineUser>? = withContext(Dispatchers.IO) {
+        try {
+            ensureRegistered()
+            api.users()
+        } catch (e: Exception) {
+            Log.w(TAG, "users: ${e.message}")
+            null
+        }
     }
 
     private companion object { const val TAG = "Signaling" }

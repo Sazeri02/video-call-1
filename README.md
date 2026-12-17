@@ -25,7 +25,7 @@ An Android app for voice and video calls over the internet, with a fully Persian
 - **Opus audio** with in-band FEC (rebuilds lost packets), DTX (sends nothing during silence), mono, 40 ms packets (60 ms in data-saver mode) to cut header overhead, and send-side bandwidth estimation so the bitrate can drop to about 6 kbps. Audio has priority over video on a congested link.
 - **Adaptive video.** Every 2 seconds each call checks the estimated bandwidth, packet loss and round-trip time. Video then steps down from 640×480 at 24 fps to 160×120 at 10 fps. Below that, video pauses ("تصویر موقتاً متوقف شد") so the voice keeps going, and it is probed again every 15 s. VP8 is preferred because its software encoder works on every phone at tiny bitrates.
 - **Data-saver mode** (in Settings). Caps video at 320×240 at 15 fps, audio at 12–16 kbps, and uses longer packets.
-- **Fast recovery.** ICE restarts automatically after network changes (Wi-Fi ↔ mobile data), and candidates keep being gathered. A dropped peer gets 45 s to reconnect.
+- **Fast recovery.** ICE restarts automatically after network changes (Wi-Fi ↔ mobile data); whichever side notices the drop triggers it (the answering side asks the caller to restart). A dropped peer gets 60 s to reconnect (a restart offer still in flight is never replaced by a new one, so restarts complete even when signaling is slow), and a call is never dropped while that peer's media is still arriving. The connect timeout restarts on every bit of signaling progress, so slow links are not cut off while the call is still being set up.
 - **Signaling that survives a flaky network.** Short HTTPS long-polls (no WebSocket to drop). Messages are batched and retried. The server keeps each message until the phone acknowledges it, so a lost response is simply delivered again.
 - **Small download.** Per-CPU APKs: about 13 MB for arm64 and 8 MB for 32-bit ARM.
 
@@ -34,6 +34,8 @@ An Android app for voice and video calls over the internet, with a fully Persian
 ```
 api/  lib/  public/  vercel.json   → signaling server (Vercel serverless functions, no dependencies)
 test/                              → backend tests (node --test), including a run against a real Redis
+tools/dev-server.js                → runs the api/ functions locally (no Vercel needed)
+tools/e2e/                         → a scripted call peer (headless Chromium) for end-to-end tests against the real app
 android/                           → the Android app (Kotlin, Jetpack Compose, WebRTC)
 ```
 
@@ -88,6 +90,16 @@ cd android && ./gradlew testDebugUnitTest  # SDP tuning (including a real Chromi
 ```
 
 The screenshot test writes PNGs of the main screens to `android/app/build/screenshots/`.
+
+### End-to-end test with an emulator
+
+```bash
+LOG=1 node tools/dev-server.js 3000                                   # local signaling server
+cd android && ./gradlew assembleDebug -PserverUrl=http://10.0.2.2:3000 # app pointed at it
+node tools/e2e/peer.mjs http://localhost:3000 TestPeer answer          # scripted peer
+```
+
+The peer reads commands on stdin: `users`, `call <name> [video]`, `stats`, `hangup`, `quit`. In `answer` mode it picks up calls from the app by itself. Network conditions can be varied with `adb emu network speed edge` / `gsm` and `adb emu network delay edge`.
 
 ## License notes
 

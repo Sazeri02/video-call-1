@@ -1,6 +1,7 @@
 package app.didar.call
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import app.didar.net.IceServerConfig
 import org.webrtc.AudioSource
@@ -17,25 +18,68 @@ import org.webrtc.SurfaceTextureHelper
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
+import java.util.concurrent.Executors
 
-/** Owns the WebRTC factory and the local microphone / camera. One per process. */
+/**
+ * Owns the WebRTC factory and the local microphone / camera. One per process.
+ * Native WebRTC calls can block for a long time while the media engine is busy
+ * (e.g. setParameters while encoding on a slow phone), so every control call
+ * goes through [exec], a single ordered thread — never the UI thread.
+ */
 class RtcEngine(private val context: Context) {
+    @Volatile private var controlThread: Thread? = null
+    private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "rtc-control").also { controlThread = it } }
+    @Volatile private var taskStartedAt = 0L
+
+    fun exec(block: () -> Unit) {
+        executor.execute {
+            taskStartedAt = SystemClock.elapsedRealtime()
+            try { block() } catch (e: Exception) { Log.e(TAG, "rtc-control task failed", e) }
+            taskStartedAt = 0L
+        }
+    }
+
+    private val paramsExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "rtc-params") }
+
+    /** For calls that may block for long (sender parameters); keeps [exec] responsive. */
+    fun execParams(block: () -> Unit) {
+        paramsExecutor.execute {
+            try { block() } catch (e: Exception) { Log.e(TAG, "rtc-params task failed", e) }
+        }
+    }
+
+    init {
+        // Watchdog: a native call that blocks here would stall answers and ICE restarts.
+        // Log where it is stuck so field reports are actionable.
+        Thread({
+            while (true) {
+                Thread.sleep(5000)
+                val started = taskStartedAt
+                if (started != 0L && SystemClock.elapsedRealtime() - started > 5000) {
+                    val stack = controlThread?.stackTrace?.take(8)?.joinToString("\n  at ") ?: "?"
+                    Log.w(TAG, "rtc-control busy ${SystemClock.elapsedRealtime() - started} ms:\n  at $stack")
+                }
+            }
+        }, "rtc-watchdog").apply { isDaemon = true; start() }
+    }
+
     val eglBase: EglBase by lazy { EglBase.create() }
     private var factory: PeerConnectionFactory? = null
     private var adm: JavaAudioDeviceModule? = null
 
     private var audioSource: AudioSource? = null
-    var audioTrack: AudioTrack? = null
+    @Volatile var audioTrack: AudioTrack? = null
         private set
     private var videoSource: VideoSource? = null
-    var videoTrack: VideoTrack? = null
+    @Volatile var videoTrack: VideoTrack? = null
         private set
     private var capturer: CameraVideoCapturer? = null
     private var surfaceHelper: SurfaceTextureHelper? = null
     private var capturing = false
-    var isFrontCamera = true
+    @Volatile var isFrontCamera = true
         private set
 
+    @Synchronized
     fun factory(): PeerConnectionFactory {
         factory?.let { return it }
         PeerConnectionFactory.initialize(
@@ -60,6 +104,7 @@ class RtcEngine(private val context: Context) {
         return f
     }
 
+    @Synchronized
     fun ensureLocalAudio(): AudioTrack {
         audioTrack?.let { return it }
         val constraints = MediaConstraints().apply {
@@ -78,6 +123,7 @@ class RtcEngine(private val context: Context) {
     }
 
     /** Creates the camera track (not yet capturing). Returns null without a camera. */
+    @Synchronized
     fun ensureLocalVideo(): VideoTrack? {
         videoTrack?.let { return it }
         val enumerator = Camera2Enumerator(context)
@@ -157,6 +203,7 @@ class RtcEngine(private val context: Context) {
     }
 
     /** Releases camera & mic, keeps the factory for the next call. */
+    @Synchronized
     fun releaseMedia() {
         stopCamera()
         try { capturer?.dispose() } catch (_: Exception) {}

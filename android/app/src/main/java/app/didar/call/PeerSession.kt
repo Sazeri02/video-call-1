@@ -37,18 +37,31 @@ class PeerSession(
         fun onConnectionState(peer: PeerSession, state: PeerConnection.PeerConnectionState)
         fun onRemoteVideoTrack(peer: PeerSession, track: VideoTrack)
         fun onStats(peer: PeerSession, sample: LinkSample, inbound: InboundSample)
+        /** Only the offerer can restart ICE; the answerer asks it to over signaling. */
+        fun onRestartRequest(peer: PeerSession)
     }
 
     data class InboundSample(val lossFraction: Double?, val videoFps: Double?)
 
-    private val pc: PeerConnection
-    private var audioSender: RtpSender? = null
-    private var videoSender: RtpSender? = null
+    private lateinit var pc: PeerConnection
+
+    /** Wall-clock time media last arrived from this peer (0 = never). */
+    @Volatile var lastMediaAtMs = 0L
+        private set
+    @Volatile private var audioSender: RtpSender? = null
+    @Volatile private var videoSender: RtpSender? = null
     private val pendingRemoteCandidates = mutableListOf<IceCandidate>()
     private var remoteDescriptionSet = false
     @Volatile var closed = false
         private set
     private var lastRestartMs = 0L
+    private var restartOfferAtMs = 0L
+    private val senderLock = Any()
+    private val statsPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val paramsQueued = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var targetLevel = VideoLevel.HIGH
+    @Volatile private var paramsEpoch = 0
+    @Volatile private var appliedParamsKey = ""
     private var prevInLost = 0L
     private var prevInReceived = 0L
 
@@ -60,9 +73,14 @@ class PeerSession(
         private set
 
     init {
-        pc = engine.factory().createPeerConnection(config, Observer())
-            ?: throw IllegalStateException("createPeerConnection failed")
+        engine.exec {
+            val created = engine.factory().createPeerConnection(config, Observer())
+            if (created == null) Log.e(TAG, "createPeerConnection failed") else pc = created
+        }
     }
+
+    /** Runs on the ordered rtc-control thread once the connection exists. */
+    private fun rtc(block: () -> Unit) = engine.exec { if (!closed && ::pc.isInitialized) block() }
 
     private val sdpConstraints = MediaConstraints().apply {
         mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
@@ -71,7 +89,7 @@ class PeerSession(
 
     // ---- negotiation -------------------------------------------------------
 
-    fun startAsOfferer(cameraOn: Boolean) {
+    fun startAsOfferer(cameraOn: Boolean) = rtc {
         this.cameraOn = cameraOn
         val audio = pc.addTransceiver(
             engine.ensureLocalAudio(),
@@ -94,7 +112,10 @@ class PeerSession(
             if (restart) mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
         }
         pc.createOffer(object : SimpleSdpObserver("createOffer") {
-            override fun onCreateSuccess(desc: SessionDescription) {
+            // Observer callbacks run on WebRTC's signaling thread: calling back into the
+            // PeerConnection from there can deadlock, so continue on our control thread.
+            override fun onCreateSuccess(desc: SessionDescription) = rtc {
+                Log.i(TAG, "offer created (restart=$restart)")
                 setLocal(SessionDescription(desc.type, SdpTuner.tune(desc.description, dataSaver)))
             }
         }, constraints)
@@ -102,7 +123,9 @@ class PeerSession(
 
     private fun setLocal(desc: SessionDescription) {
         pc.setLocalDescription(object : SimpleSdpObserver("setLocal") {
-            override fun onSetSuccess() {
+            override fun onSetSuccess() = rtc {
+                Log.i(TAG, "local ${desc.type.canonicalForm()} set")
+                paramsEpoch++
                 // Encodings exist for every sender now (answerer side too): apply caps & priorities.
                 applySenderParams()
                 listener.onLocalDescription(this@PeerSession, desc.type.canonicalForm(), desc.description)
@@ -110,12 +133,12 @@ class PeerSession(
         }, desc)
     }
 
-    fun onRemoteDescription(type: String, sdp: String) {
-        if (closed) return
+    fun onRemoteDescription(type: String, sdp: String) = rtc {
         val sdpType = SessionDescription.Type.fromCanonicalForm(type)
         pc.setRemoteDescription(object : SimpleSdpObserver("setRemote") {
-            override fun onSetSuccess() {
+            override fun onSetSuccess() = rtc {
                 remoteDescriptionSet = true
+                if (sdpType == SessionDescription.Type.ANSWER) restartOfferAtMs = 0L
                 synchronized(pendingRemoteCandidates) {
                     pendingRemoteCandidates.forEach { pc.addIceCandidate(it) }
                     pendingRemoteCandidates.clear()
@@ -126,7 +149,10 @@ class PeerSession(
     }
 
     private fun answer() {
-        for (t in pc.transceivers) {
+        // Attach local tracks once. Re-offers (ICE restarts) must not call getTransceivers()
+        // again: the Java API disposes the wrappers it returned before, which would kill the
+        // cached senders and make every later sender call throw.
+        if (audioSender == null || videoSender == null) for (t in pc.transceivers) {
             when (t.mediaType) {
                 MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO -> if (audioSender == null) {
                     t.sender.setTrack(engine.ensureLocalAudio(), false)
@@ -145,7 +171,7 @@ class PeerSession(
         }
         applySenderParams()
         pc.createAnswer(object : SimpleSdpObserver("createAnswer") {
-            override fun onCreateSuccess(desc: SessionDescription) {
+            override fun onCreateSuccess(desc: SessionDescription) = rtc {
                 setLocal(SessionDescription(desc.type, SdpTuner.tune(desc.description, dataSaver)))
             }
         }, sdpConstraints)
@@ -155,42 +181,64 @@ class PeerSession(
         this.cameraOn = cameraOn
     }
 
-    fun addRemoteCandidate(c: IceCandidate) {
-        if (closed) return
-        synchronized(pendingRemoteCandidates) {
-            if (!remoteDescriptionSet) {
-                pendingRemoteCandidates.add(c)
-                return
-            }
+    fun addRemoteCandidate(c: IceCandidate) = rtc {
+        val queued = synchronized(pendingRemoteCandidates) {
+            if (!remoteDescriptionSet) pendingRemoteCandidates.add(c) else false
         }
-        pc.addIceCandidate(c)
+        if (!queued) pc.addIceCandidate(c)
     }
 
     /** ICE restart after a network change; only the offerer initiates. */
-    fun restartIce(force: Boolean = false) {
-        if (closed || !isOfferer) return
+    fun restartIce(force: Boolean = false) = rtc {
         val now = System.currentTimeMillis()
-        if (!force && now - lastRestartMs < 6000) return
+        if (!force && now - lastRestartMs < 6000) return@rtc
         lastRestartMs = now
-        Log.i(TAG, "ICE restart with $remoteId")
-        createOffer(restart = true)
+        if (isOfferer) {
+            // On a slow link the answer to the last restart may still be on its way; a new
+            // offer would invalidate it and the restart would never complete.
+            if (restartOfferAtMs != 0L && now - restartOfferAtMs < RESTART_OFFER_WAIT_MS) {
+                Log.i(TAG, "ICE restart with $remoteId already in flight")
+                return@rtc
+            }
+            restartOfferAtMs = now
+            Log.i(TAG, "ICE restart with $remoteId (signaling ${pc.signalingState()})")
+            createOffer(restart = true)
+        } else {
+            Log.i(TAG, "asking $remoteId to restart ICE")
+            listener.onRestartRequest(this)
+        }
     }
 
     // ---- media control -----------------------------------------------------
 
     fun setCamera(on: Boolean) {
         cameraOn = on
-        val sender = videoSender ?: return
-        if (on && sender.track() == null) engine.videoTrack?.let { sender.setTrack(it, false) }
-        applySenderParams()
+        rtc {
+            val sender = videoSender
+            if (on && sender != null && sender.track() == null) engine.videoTrack?.let { sender.setTrack(it, false) }
+            applySenderParams()
+        }
     }
 
-    fun applyLevel(level: VideoLevel) {
-        applySenderParams(level)
-    }
+    fun applyLevel(level: VideoLevel) = rtc { applySenderParams(level) }
 
+    /**
+     * Sender parameters are applied on their own thread: setParameters waits for WebRTC's worker
+     * thread, which can be busy for a long time on a slow phone, and that must never hold up
+     * answers or ICE restarts. Requests are coalesced; only the latest state is applied.
+     */
     private fun applySenderParams(level: VideoLevel = quality.level) {
-        if (closed) return
+        targetLevel = level
+        if (!paramsQueued.compareAndSet(false, true)) return
+        engine.execParams {
+            paramsQueued.set(false)
+            synchronized(senderLock) { if (!closed) applySenderParamsNow(targetLevel) }
+        }
+    }
+
+    private fun applySenderParamsNow(level: VideoLevel) {
+        val key = "$level/$cameraOn/$paramsEpoch"
+        if (key == appliedParamsKey) return
         try {
             audioSender?.let { s ->
                 val p = s.parameters
@@ -215,6 +263,7 @@ class PeerSession(
                 }
                 s.parameters = p
             }
+            appliedParamsKey = key
         } catch (e: Exception) {
             Log.w(TAG, "applySenderParams: ${e.message}")
         }
@@ -222,9 +271,18 @@ class PeerSession(
 
     // ---- stats -------------------------------------------------------------
 
+    /** Stats are best-effort: skipped while the previous request is outstanding, off the control thread. */
     fun collectStats() {
-        if (closed) return
-        pc.getStats { report -> if (!closed) listener.onStats(this, parseOutbound(report), parseInbound(report)) }
+        if (closed || !statsPending.compareAndSet(false, true)) return
+        engine.execParams {
+            synchronized(senderLock) {
+                if (closed || !::pc.isInitialized) { statsPending.set(false); return@execParams }
+                pc.getStats { report ->
+                    statsPending.set(false)
+                    if (!closed) listener.onStats(this, parseOutbound(report), parseInbound(report))
+                }
+            }
+        }
     }
 
     private fun parseOutbound(report: RTCStatsReport): LinkSample {
@@ -264,6 +322,7 @@ class PeerSession(
         val dRecv = (received - prevInReceived).coerceAtLeast(0)
         prevInLost = lost
         prevInReceived = received
+        if (dRecv > 0) lastMediaAtMs = System.currentTimeMillis()
         val frac = if (dLost + dRecv > 10) dLost.toDouble() / (dLost + dRecv) else null
         return InboundSample(frac, fps)
     }
@@ -271,7 +330,11 @@ class PeerSession(
     fun close() {
         if (closed) return
         closed = true
-        try { pc.dispose() } catch (e: Exception) { Log.w(TAG, "dispose: ${e.message}") }
+        engine.exec {
+            synchronized(senderLock) {
+                if (::pc.isInitialized) try { pc.dispose() } catch (e: Exception) { Log.w(TAG, "dispose: ${e.message}") }
+            }
+        }
     }
 
     private inner class Observer : PeerConnection.Observer {
@@ -304,5 +367,8 @@ class PeerSession(
         override fun onSetFailure(error: String?) { Log.e(TAG, "$what failed: $error") }
     }
 
-    private companion object { const val TAG = "PeerSession" }
+    private companion object {
+        const val TAG = "PeerSession"
+        const val RESTART_OFFER_WAIT_MS = 20_000L
+    }
 }

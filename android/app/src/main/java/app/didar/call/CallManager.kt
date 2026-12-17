@@ -46,7 +46,8 @@ object CallManager {
     private const val TAG = "CallManager"
     private const val RING_TIMEOUT_MS = 45_000L
     private const val CONNECT_TIMEOUT_MS = 40_000L
-    private const val RECONNECT_GIVE_UP_MS = 45_000L
+    private const val RECONNECT_GIVE_UP_MS = 60_000L
+    private const val MEDIA_ALIVE_MS = 10_000L
     private const val STALE_INVITE_MS = 40_000L
 
     private lateinit var app: Context
@@ -153,6 +154,7 @@ object CallManager {
 
     fun accept() {
         val s = _state.value
+        Log.i(TAG, "accept: phase=${s.phase}")
         if (s.phase != Phase.INCOMING) return
         ringer.stopAll()
         CallNotifications.cancelIncoming(app)
@@ -216,7 +218,7 @@ object CallManager {
 
     fun toggleMic() {
         val on = !_state.value.micOn
-        engine.setMicEnabled(on)
+        engine.exec { engine.setMicEnabled(on) }
         update { it.copy(micOn = on) }
         broadcastState()
     }
@@ -227,7 +229,7 @@ object CallManager {
     }
 
     fun switchCamera() {
-        engine.switchCamera { front -> scope.launch { update { it.copy(frontCamera = front) } } }
+        engine.exec { engine.switchCamera { front -> scope.launch { update { it.copy(frontCamera = front) } } } }
     }
 
     /**
@@ -265,14 +267,18 @@ object CallManager {
     }
 
     private fun setCamera(on: Boolean) {
+        val saver = dataSaver
         if (on) {
-            if (engine.ensureLocalVideo() == null) return
+            engine.exec { engine.ensureLocalVideo() }
             sessions.values.forEach { it.setCamera(true) }
-            engine.startCamera(dataSaver)
+            engine.exec {
+                engine.startCamera(saver)
+                post { update { it } } // the local video track now exists
+            }
             if (router.route == AudioRoute.EARPIECE) router.setRoute(AudioRoute.SPEAKER)
         } else {
             sessions.values.forEach { it.setCamera(false) }
-            engine.stopCamera()
+            engine.exec { engine.stopCamera() }
         }
         router.setProximityEnabled(!on)
         update { it.copy(camOn = on, audioRoute = router.route) }
@@ -311,12 +317,17 @@ object CallManager {
                 "roster" -> onRoster(m.optJSONArray("members"))
                 "join" -> onJoin(from, fromName)
                 "offer" -> onOffer(from, fromName, m.optString("sdp"))
-                "answer" -> sessions[from]?.onRemoteDescription("answer", m.optString("sdp"))
+                "answer" -> {
+                    extendConnectTimer(from)
+                    sessions[from]?.onRemoteDescription("answer", m.optString("sdp"))
+                }
                 "ice" -> m.optJSONObject("c")?.let { c ->
+                    extendConnectTimer(from)
                     sessions[from]?.addRemoteCandidate(
                         IceCandidate(c.optString("mid"), c.optInt("idx"), c.optString("cand"))
                     )
                 }
+                "ice-restart" -> sessions[from]?.restartIce()
                 "leave" -> removeParticipant(from, R.string.left)
                 "state" -> participants[from]?.let {
                     participants[from] = it.copy(
@@ -493,6 +504,7 @@ object CallManager {
     private fun onOffer(from: String, fromName: String, sdp: String) {
         val s = _state.value
         if (s.phase != Phase.CONNECTING && s.phase != Phase.ACTIVE) return
+        extendConnectTimer(from)
         var session = sessions[from]
         if (session == null) {
             if (participants[from] == null || participants[from]?.status == ParticipantStatus.LEFT) {
@@ -525,7 +537,9 @@ object CallManager {
 
     private val sessionListener = object : PeerSession.Listener {
         override fun onLocalDescription(peer: PeerSession, type: String, sdp: String) = post {
-            if (sessions[peer.remoteId] === peer) signaling.send(peer.remoteId, msg(type, _state.value.callId).put("sdp", sdp))
+            if (sessions[peer.remoteId] !== peer) return@post
+            extendConnectTimer(peer.remoteId)
+            signaling.send(peer.remoteId, msg(type, _state.value.callId).put("sdp", sdp))
         }
 
         override fun onLocalCandidate(peer: PeerSession, candidate: IceCandidate) = post {
@@ -535,6 +549,10 @@ object CallManager {
                     "c", JSONObject().put("mid", candidate.sdpMid).put("idx", candidate.sdpMLineIndex).put("cand", candidate.sdp)
                 ),
             )
+        }
+
+        override fun onRestartRequest(peer: PeerSession) = post {
+            if (sessions[peer.remoteId] === peer) signaling.send(peer.remoteId, msg("ice-restart", _state.value.callId))
         }
 
         override fun onConnectionState(peer: PeerSession, state: PeerConnection.PeerConnectionState) = post {
@@ -557,7 +575,9 @@ object CallManager {
     private fun onPeerState(peer: PeerSession, st: PeerConnection.PeerConnectionState) {
         val id = peer.remoteId
         val p = participants[id] ?: return
+        Log.i(TAG, "peer $id: $st (${p.status})")
         when (st) {
+            PeerConnection.PeerConnectionState.CONNECTING -> if (p.status == ParticipantStatus.CONNECTING) extendConnectTimer(id)
             PeerConnection.PeerConnectionState.CONNECTED -> {
                 cancelTimer("connect:$id"); cancelTimer("reconnect:$id"); cancelTimer("restart:$id")
                 val wasConnecting = p.status == ParticipantStatus.CONNECTING
@@ -587,20 +607,49 @@ object CallManager {
                         startTimer("restart:$id", 8000) { sessions[id]?.takeIf { it.connectionState != PeerConnection.PeerConnectionState.CONNECTED }?.restartIce(force = true) }
                     }
                 }
-                if (timers["reconnect:$id"]?.isActive != true) {
-                    startTimer("reconnect:$id", RECONNECT_GIVE_UP_MS) {
-                        signaling.send(id, msg("leave", _state.value.callId))
-                        removeParticipant(id, R.string.left)
-                    }
-                }
+                if (timers["reconnect:$id"]?.isActive != true) armReconnectGiveUp(id)
             }
             else -> {}
+        }
+    }
+
+    /** Drops a peer that stays unreachable, but never while its media is still arriving. */
+    private fun armReconnectGiveUp(id: String) {
+        startTimer("reconnect:$id", RECONNECT_GIVE_UP_MS) {
+            val session = sessions[id]
+            val mediaRecently = session != null &&
+                System.currentTimeMillis() - session.lastMediaAtMs < MEDIA_ALIVE_MS
+            if (mediaRecently && session.connectionState != PeerConnection.PeerConnectionState.CLOSED) {
+                Log.i(TAG, "peer $id still sending media; keep waiting")
+                armReconnectGiveUp(id)
+            } else {
+                Log.w(TAG, "giving up on $id")
+                signaling.send(id, msg("leave", _state.value.callId))
+                removeParticipant(id, R.string.left)
+            }
+        }
+    }
+
+    /**
+     * Signaling and ICE progress on a slow link can take a while; as long as something is
+     * still moving, give the connection a fresh window instead of failing a live attempt.
+     */
+    private fun extendConnectTimer(id: String) {
+        if (timers["connect:$id"]?.isActive == true) {
+            startTimer("connect:$id", CONNECT_TIMEOUT_MS) { onConnectTimeout(id) }
         }
     }
 
     private fun onConnectTimeout(id: String) {
         val p = participants[id] ?: return
         if (p.status == ParticipantStatus.CONNECTED) return
+        // The UI-side status can lag behind the transport; trust the live session state.
+        val session = sessions[id]
+        if (session != null && (session.connectionState == PeerConnection.PeerConnectionState.CONNECTED ||
+                System.currentTimeMillis() - session.lastMediaAtMs < MEDIA_ALIVE_MS)) {
+            startTimer("connect:$id", CONNECT_TIMEOUT_MS) { onConnectTimeout(id) }
+            return
+        }
         Log.w(TAG, "connect timeout with $id")
         signaling.send(id, msg("leave", _state.value.callId))
         if (!everConnected && participants.values.count { it.status != ParticipantStatus.LEFT } <= 1) {
@@ -658,7 +707,8 @@ object CallManager {
         if (changed != null) {
             peer.applyLevel(changed)
             val best = sessions.values.minOf { it.quality.level.ordinal }
-            engine.adaptCapture(VideoLevel.entries[best], dataSaver)
+            val saver = dataSaver
+            engine.exec { engine.adaptCapture(VideoLevel.entries[best], saver) }
             val pausedNow = s.camOn && sessions.values.all { it.quality.level == VideoLevel.OFF }
             if (pausedNow != s.localVideoPausedByNetwork) {
                 update { it.copy(localVideoPausedByNetwork = pausedNow) }
@@ -685,13 +735,18 @@ object CallManager {
     // =====================================================================
 
     private fun prepareMedia(camOn: Boolean) {
-        engine.ensureLocalAudio()
-        engine.setMicEnabled(true)
-        if (hasPermission(Manifest.permission.CAMERA)) engine.ensureLocalVideo()
-        if (camOn) engine.startCamera(dataSaver)
+        val hasCamera = hasPermission(Manifest.permission.CAMERA)
+        val saver = dataSaver
+        engine.exec {
+            engine.ensureLocalAudio()
+            engine.setMicEnabled(true)
+            if (hasCamera) engine.ensureLocalVideo()
+            if (camOn) engine.startCamera(saver)
+            post { update { it.copy(frontCamera = engine.isFrontCamera) } }
+        }
         val route = router.start(video = camOn)
         router.setProximityEnabled(!camOn)
-        update { it.copy(audioRoute = route, micOn = true, frontCamera = engine.isFrontCamera, bluetoothAvailable = router.available().contains(AudioRoute.BLUETOOTH)) }
+        update { it.copy(audioRoute = route, micOn = true, bluetoothAvailable = router.available().contains(AudioRoute.BLUETOOTH)) }
     }
 
     private fun finish(reason: EndReason, log: CallDirection, keepScreen: Boolean = false) {
@@ -735,7 +790,7 @@ object CallManager {
     }
 
     private fun releaseMedia() {
-        try { engine.releaseMedia() } catch (e: Exception) { Log.w(TAG, "releaseMedia", e) }
+        engine.exec { engine.releaseMedia() }
         try { router.stop() } catch (e: Exception) { Log.w(TAG, "router.stop", e) }
     }
 

@@ -1,0 +1,131 @@
+<!doctype html><html><body><script>
+// A scripted call peer speaking the app's signaling protocol (same messages as
+// CallManager.kt). Driven by peer.mjs through Playwright.
+const log = (ev, data = {}) => console.log(JSON.stringify({ t: Date.now(), ev, ...data }));
+let cfg, me, ack = 0, call = null, stream;
+
+async function api(path, body) { return window.nodeApi(path, JSON.stringify({ ...body, id: me.id, secret: me.secret })).then(JSON.parse); }
+const send = (to, m) => api('/api/send', { to, messages: [m] });
+
+async function pollLoop() {
+  for (;;) {
+    try {
+      const r = await api('/api/poll', { wait: 10, fast: !!call, ack });
+      for (const m of r.messages || []) { if (m.seq <= ack) continue; ack = m.seq; await onMsg(m); }
+    } catch (e) { log('poll-error', { e: String(e) }); await new Promise((r) => setTimeout(r, 1000)); }
+  }
+}
+
+function newPc(remote) {
+  const pc = new RTCPeerConnection({ iceServers: [] });
+  pc.onicecandidate = (e) => e.candidate && send(remote, { type: 'ice', callId: call.id,
+    c: { mid: e.candidate.sdpMid, idx: e.candidate.sdpMLineIndex, cand: e.candidate.candidate } });
+  pc.onconnectionstatechange = () => {
+    log('pc-state', { state: pc.connectionState });
+    // Mirror the app: restart ICE when the link drops (offerer restarts, answerer asks).
+    if (['disconnected', 'failed'].includes(pc.connectionState)) {
+      setTimeout(() => { if (call && call.pc === pc && pc.connectionState !== 'connected') restartIce(); }, 2500);
+    }
+  };
+  pc.ontrack = (e) => log('remote-track', { kind: e.track.kind });
+  return pc;
+}
+
+async function restartIce() {
+  const now = Date.now();
+  if (now - (call.lastRestart || 0) < 6000) return;
+  call.lastRestart = now;
+  if (call.offerer) {
+    log('ice-restart');
+    const offer = await call.pc.createOffer({ iceRestart: true });
+    await call.pc.setLocalDescription(offer);
+    await send(call.remote, { type: 'offer', callId: call.id, sdp: offer.sdp });
+  } else {
+    log('ask-ice-restart');
+    await send(call.remote, { type: 'ice-restart', callId: call.id });
+  }
+}
+
+async function onMsg(m) {
+  if (m.type !== 'ice') log('recv', { type: m.type, from: m.fromName, video: m.video });
+  if (m.type === 'invite' && cfg.mode === 'answer' && !call) {
+    call = { id: m.callId, remote: m.from, pending: [] };
+    await send(m.from, { type: 'ringing', callId: m.callId });
+    setTimeout(() => send(m.from, { type: 'accept', callId: m.callId }).then(() => log('accepted')), cfg.answerDelayMs || 2000);
+    return;
+  }
+  if (!call || m.callId !== call.id) return;
+  if (m.type === 'ice-restart') { if (call.pc && call.offerer) await restartIce(); return; }
+  if (m.type === 'accept') { // we are the caller
+    call.offerer = true;
+    call.pc = newPc(m.from);
+    call.pc.addTransceiver(stream.getAudioTracks()[0], { direction: 'sendrecv', streams: [stream] });
+    const vt = call.pc.addTransceiver('video', { direction: 'sendrecv', streams: [stream] });
+    if (cfg.video) await vt.sender.replaceTrack(stream.getVideoTracks()[0]);
+    const offer = await call.pc.createOffer();
+    await call.pc.setLocalDescription(offer);
+    await send(m.from, { type: 'offer', callId: call.id, sdp: offer.sdp });
+  } else if (m.type === 'offer') {
+    call.pc = call.pc || newPc(m.from);
+    await call.pc.setRemoteDescription({ type: 'offer', sdp: m.sdp });
+    for (const t of call.pc.getTransceivers()) {
+      const track = t.receiver.track.kind === 'audio' ? stream.getAudioTracks()[0] : (cfg.video ? stream.getVideoTracks()[0] : null);
+      if (track) await t.sender.replaceTrack(track);
+      t.direction = 'sendrecv';
+    }
+    const ans = await call.pc.createAnswer();
+    await call.pc.setLocalDescription(ans);
+    for (const c of call.pending) await call.pc.addIceCandidate(c).catch(() => {});
+    call.pending = [];
+    await send(m.from, { type: 'answer', callId: call.id, sdp: ans.sdp });
+    await send(m.from, { type: 'state', callId: call.id, mic: true, cam: !!cfg.video, vp: false });
+  } else if (m.type === 'answer') {
+    await call.pc.setRemoteDescription({ type: 'answer', sdp: m.sdp });
+    for (const c of call.pending) await call.pc.addIceCandidate(c).catch(() => {});
+    call.pending = [];
+    await send(m.from, { type: 'state', callId: call.id, mic: true, cam: !!cfg.video, vp: false });
+  } else if (m.type === 'ice') {
+    const c = { sdpMid: m.c.mid, sdpMLineIndex: m.c.idx, candidate: m.c.cand };
+    if (call.pc && call.pc.remoteDescription) await call.pc.addIceCandidate(c).catch(() => {});
+    else call.pending.push(c);
+  } else if (m.type === 'leave' || m.type === 'cancel' || m.type === 'decline' || m.type === 'busy') {
+    log('call-ended', { by: m.type });
+    call.pc?.close(); call = null;
+  }
+}
+
+async function stats() {
+  if (!call?.pc) return null;
+  const st = await call.pc.getStats(); const out = {}; const codecs = {};
+  st.forEach((s) => { if (s.type === 'codec') codecs[s.id] = s.mimeType; });
+  st.forEach((s) => {
+    if (s.type === 'inbound-rtp') out['in_' + s.kind] = { bytes: s.bytesReceived, packets: s.packetsReceived, lost: s.packetsLost,
+      frames: s.framesDecoded, w: s.frameWidth, h: s.frameHeight, fps: s.framesPerSecond, codec: codecs[s.codecId], jitter: s.jitter };
+    if (s.type === 'outbound-rtp') out['out_' + s.kind] = { bytes: s.bytesSent, frames: s.framesEncoded };
+    if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded') out.rtt = s.currentRoundTripTime;
+  });
+  out.state = call.pc.connectionState;
+  return out;
+}
+
+window.start = async (c) => {
+  cfg = c;
+  me = { id: 'peer-' + Math.random().toString(36).slice(2, 12), secret: 'peer-secret-' + Math.random().toString(36).slice(2) };
+  stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: { width: 320, height: 240, frameRate: 15 } });
+  await api('/api/register', { name: cfg.name });
+  log('registered', { id: me.id });
+  pollLoop();
+};
+window.callUser = async (name, video) => {
+  const users = (await api('/api/users', {})).users;
+  const u = users.find((x) => x.name === name);
+  if (!u) return log('no-such-user', { users });
+  cfg.video = video;
+  call = { id: crypto.randomUUID(), remote: u.id, pending: [] };
+  await send(u.id, { type: 'invite', callId: call.id, video, members: [{ id: me.id, name: cfg.name }] });
+  log('invited', { to: name });
+};
+window.hangup = async () => { if (call) { await send(call.remote, { type: 'leave', callId: call.id }); call.pc?.close(); call = null; log('hung-up'); } };
+window.stats = stats;
+window.users = async () => (await api('/api/users', {})).users;
+</script></body></html>
