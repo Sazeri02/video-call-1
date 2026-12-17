@@ -1,6 +1,56 @@
 <!doctype html>
 <html lang="fa" dir="rtl">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>دیدار</title>
-<style>body{font-family:Tahoma,sans-serif;background:#0b3d35;color:#fff;display:grid;place-items:center;min-height:100vh;margin:0;text-align:center}code{background:#ffffff22;padding:2px 6px;border-radius:4px}</style></head>
-<body><main><h1>سرور دیدار فعال است</h1><p>این نشانی را در برنامهٔ اندروید «دیدار» به‌عنوان نشانی سرور وارد کنید.</p><p>وضعیت: <code>/api/health</code></p></main></body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>دیدار · سرور</title>
+<style>
+  :root{--bg:#041f1a;--card:rgba(255,255,255,.05);--line:rgba(255,255,255,.09);--text:#eaf4f1;--muted:rgba(234,244,241,.66);--accent:#1db88a;--ok:#22b573;--bad:#e5484d}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;
+    font-family:Vazirmatn,"Segoe UI",Tahoma,system-ui,sans-serif;color:var(--text);line-height:1.8;
+    background:radial-gradient(900px 600px at 50% -10%,rgba(29,184,138,.28),transparent 70%),linear-gradient(#06372e,var(--bg))}
+  main{width:100%;max-width:440px;text-align:center}
+  .logo{width:72px;height:72px;margin:0 auto 20px;border-radius:22px;display:grid;place-items:center;
+    background:linear-gradient(135deg,var(--accent),#0e8a6e);border:1px solid rgba(255,255,255,.18);box-shadow:0 12px 32px rgba(29,184,138,.25)}
+  h1{margin:0 0 6px;font-size:24px;font-weight:700}
+  p{margin:0;color:var(--muted);font-size:15px}
+  .card{margin-top:28px;padding:18px 20px;border-radius:20px;background:var(--card);border:1px solid var(--line);text-align:right}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0}
+  .row+.row{border-top:1px solid var(--line)}
+  .label{color:var(--muted);font-size:14px}
+  .pill{display:inline-flex;align-items:center;gap:8px;padding:3px 12px;border-radius:999px;font-size:13px;background:rgba(255,255,255,.06)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+  .ok .dot{background:var(--ok);box-shadow:0 0 0 4px rgba(34,181,115,.18)}
+  .bad .dot{background:var(--bad)}
+  code{direction:ltr;unicode-bidi:embed;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;
+    background:rgba(255,255,255,.07);border:1px solid var(--line);padding:3px 8px;border-radius:8px;cursor:pointer}
+  footer{margin-top:20px;font-size:12px;color:rgba(234,244,241,.4)}
+</style>
+</head>
+<body>
+<main>
+  <div class="logo" aria-hidden="true">
+    <svg width="36" height="36" viewBox="0 0 24 24" fill="#fff"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z"/></svg>
+  </div>
+  <h1>سرور دیدار</h1>
+  <p>این نشانی را در برنامهٔ اندروید «دیدار» به‌عنوان نشانی سرور وارد کنید.</p>
+  <section class="card">
+    <div class="row"><span class="label">وضعیت</span><span id="status" class="pill"><span class="dot"></span><span id="status-text">در حال بررسی…</span></span></div>
+    <div class="row"><span class="label">نشانی سرور</span><code id="url" title="کپی">—</code></div>
+  </section>
+  <footer>بررسی سلامت: <code>/api/health</code></footer>
+</main>
+<script>
+  const url = location.origin;
+  const el = document.getElementById('url');
+  el.textContent = url;
+  el.addEventListener('click', () => navigator.clipboard?.writeText(url).then(() => { el.textContent = 'کپی شد ✓'; setTimeout(() => el.textContent = url, 1500); }));
+  const s = document.getElementById('status'), t = document.getElementById('status-text');
+  fetch('/api/health', { cache: 'no-store' })
+    .then(r => { if (!r.ok) throw 0; s.classList.add('ok'); t.textContent = 'فعال'; })
+    .catch(() => { s.classList.add('bad'); t.textContent = 'در دسترس نیست'; });
+</script>
+</body>
 </html>

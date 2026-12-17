@@ -17,6 +17,8 @@ import app.didar.ui.screens.CallActions
 import app.didar.ui.screens.CallScreen
 import app.didar.ui.screens.HomeScreen
 import app.didar.ui.screens.OnboardingScreen
+import app.didar.ui.screens.SettingsScreen
+import app.didar.ui.screens.SettingsValues
 import app.didar.ui.theme.DidarTheme
 import org.junit.Rule
 import org.junit.Test
@@ -114,6 +116,35 @@ class ScreenshotTest {
                 CallState(phase = Phase.ENDED, endReason = EndReason.NO_ANSWER, outgoing = true, video = true,
                     participants = listOf(sara.copy(status = ParticipantStatus.LEFT))),
                 false, noop,
+            )
+        }
+    }
+
+    @Test fun homeDark() = shot("08-home-dark") {
+        DidarTheme(dark = true) {
+            HomeScreen(
+                myName = "علی", connected = true, callState = CallState(phase = Phase.ACTIVE, callId = "c", participants = listOf(sara)),
+                initialTab = 0,
+                loadUsers = { listOf(OnlineUser("u1", "سارا محمدی"), OnlineUser("u2", "رضا"), OnlineUser("u3", "مریم")) },
+                callLog = emptyList(), onCall = { _, _ -> }, onReturnToCall = {}, onClearLog = {}, onOpenSettings = {},
+                showBatteryCard = false, onBatteryCard = {}, onDismissBatteryCard = {},
+            )
+        }
+    }
+
+    @Test fun settings() = shot("09-settings") {
+        DidarTheme(dark = false) {
+            SettingsScreen(SettingsValues("علی", true, "https://video-call-1.vercel.app"), batteryOk = false, onBattery = {}, onDismiss = {}, onSave = {})
+        }
+    }
+
+    @Test fun emptyHome() = shot("10-home-empty") {
+        DidarTheme(dark = false) {
+            HomeScreen(
+                myName = "علی", connected = true, callState = CallState(), initialTab = 0,
+                loadUsers = { emptyList() },
+                callLog = emptyList(), onCall = { _, _ -> }, onReturnToCall = {}, onClearLog = {}, onOpenSettings = {},
+                showBatteryCard = false, onBatteryCard = {}, onDismissBatteryCard = {},
             )
         }
     }

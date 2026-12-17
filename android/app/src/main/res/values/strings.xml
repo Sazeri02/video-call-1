@@ -117,4 +117,25 @@
     <string name="missed_voice">تماس صوتی بی‌پاسخ</string>
     <string name="missed_video">تماس تصویری بی‌پاسخ</string>
     <string name="hang_up">قطع</string>
+    <!-- Polished UI -->
+    <string name="status_ready">آنلاین · آمادهٔ دریافت تماس</string>
+    <string name="online_now">هم‌اکنون آنلاین</string>
+    <string name="no_online_title">فعلاً کسی آنلاین نیست</string>
+    <string name="no_online_body">برنامه را برای دوستانتان بفرستید تا با نامشان وارد شوند و اینجا نمایش داده شوند.</string>
+    <string name="no_calls_body">تماس‌های صوتی و تصویری شما اینجا نمایش داده می‌شوند.</string>
+    <string name="no_results">نتیجه‌ای پیدا نشد</string>
+    <string name="no_results_body">نام دیگری را جست‌وجو کنید.</string>
+    <string name="group_selected">%1$s از %2$s نفر انتخاب شده</string>
+    <string name="later">بعداً</string>
+    <string name="feat_quality">کیفیت تطبیقی برای اینترنت ضعیف</string>
+    <string name="feat_secure">رمزگذاری سرتاسری همهٔ تماس‌ها</string>
+    <string name="feat_group">تماس گروهی تا %1$s نفر</string>
+    <string name="get_started">شروع کنید</string>
+    <string name="settings_section_profile">حساب کاربری</string>
+    <string name="settings_section_calls">تماس</string>
+    <string name="settings_section_advanced">پیشرفته</string>
+    <string name="settings_profile_desc">این نام به دیگران نمایش داده می‌شود.</string>
+    <string name="settings_server_invalid">نشانی باید با http:// یا https:// شروع شود.</string>
+    <string name="call_live">تماس در جریان</string>
+    <string name="you_muted">میکروفون شما خاموش است</string>
 </resources>

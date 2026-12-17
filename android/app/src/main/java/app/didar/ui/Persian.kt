@@ -50,7 +50,11 @@ object Persian {
     }
 
     /** "امروز، ۱۴:۰۵" / "دیروز، …" / "۲۶ آذر ۱۴۰۵، …" */
-    fun dateTime(ms: Long, today: String, yesterday: String, now: Long = System.currentTimeMillis()): String {
+    fun dateTime(ms: Long, today: String, yesterday: String, now: Long = System.currentTimeMillis()): String =
+        "${day(ms, today, yesterday, now)}، ${time(ms)}"
+
+    /** "امروز" / "دیروز" / "۲۶ آذر" / "۲۶ آذر ۱۴۰۴" — the day part of [dateTime]. */
+    fun day(ms: Long, today: String, yesterday: String, now: Long = System.currentTimeMillis()): String {
         val c = Calendar.getInstance().apply { timeInMillis = ms }
         val n = Calendar.getInstance().apply { timeInMillis = now }
         val sameDay = { a: Calendar, b: Calendar -> a.get(Calendar.YEAR) == b.get(Calendar.YEAR) && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR) }
@@ -64,6 +68,6 @@ object Persian {
                 digits("$jd") + " " + MONTHS[jm - 1] + if (jy != ny) " " + digits("$jy") else ""
             }
         }
-        return "$day، ${time(ms)}"
+        return day
     }
 }

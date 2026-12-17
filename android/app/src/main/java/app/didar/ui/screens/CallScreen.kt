@@ -9,6 +9,21 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.PeopleOutline
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import app.didar.ui.components.EmptyState
+import app.didar.ui.theme.CallBgTop
+import app.didar.ui.theme.CallGlass
+import app.didar.ui.theme.Warning
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -140,7 +155,7 @@ fun CallScreen(state: CallState, inPip: Boolean, actions: CallActions) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF123A33), CallBg)))
+            .background(Brush.verticalGradient(listOf(CallBgTop, CallBg, CallBg)))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                 controlsVisible = !controlsVisible
                 lastTouch.longValue = System.currentTimeMillis()
@@ -215,9 +230,10 @@ fun CallScreen(state: CallState, inPip: Boolean, actions: CallActions) {
         val name = state.participants.firstOrNull { it.id == fromId }?.name.orEmpty()
         AlertDialog(
             onDismissRequest = { actions.respondVideo(false) },
+            icon = { Icon(Icons.Filled.Videocam, null) },
             title = { Text(stringResource(R.string.switch_to_video_q)) },
             text = { Text(stringResource(R.string.switch_to_video_ask, name)) },
-            confirmButton = { TextButton(onClick = { actions.respondVideo(true) }) { Text(stringResource(R.string.switch_action)) } },
+            confirmButton = { Button(onClick = { actions.respondVideo(true) }) { Text(stringResource(R.string.switch_action)) } },
             dismissButton = { TextButton(onClick = { actions.respondVideo(false) }) { Text(stringResource(R.string.cancel)) } },
         )
     }
@@ -268,50 +284,63 @@ private fun TopInfo(state: CallState, single: Participant?, group: Boolean, onAd
             .fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent)))
             .systemBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.size(40.dp))
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Lock, null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(12.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.end_to_end), color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+            Spacer(Modifier.size(44.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Row(
+                    Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.08f)).padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Lock, null, tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(11.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(stringResource(R.string.end_to_end), color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelSmall)
+                }
             }
             if (state.phase == Phase.ACTIVE && state.active.size + 1 < MAX_GROUP_SIZE) {
-                RoundIcon(Icons.Filled.PersonAdd, stringResource(R.string.add_participant), Color.White.copy(alpha = 0.15f), onAdd, 40.dp)
-            } else Spacer(Modifier.size(40.dp))
+                RoundIcon(Icons.Filled.PersonAdd, stringResource(R.string.add_participant), Color.White.copy(alpha = 0.12f), onAdd, 44.dp)
+            } else Spacer(Modifier.size(44.dp))
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(14.dp))
         Text(
             if (state.phase == Phase.INCOMING) state.inviterName else state.title,
-            color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold,
+            color = Color.White, style = MaterialTheme.typography.headlineMedium,
             maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
         )
         if (state.phase == Phase.INCOMING && state.groupInvite) {
             val others = state.participants.filter { it.id != state.inviterId }
             Text(
-                others.joinToString("، ") { it.name }, color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp,
+                others.joinToString("، ") { it.name }, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.height(4.dp))
-        Text(statusText(state, single), color = Color.White.copy(alpha = 0.85f), fontSize = 15.sp)
+        Spacer(Modifier.height(2.dp))
+        val status = statusText(state, single)
+        val ended = state.phase == Phase.ENDED && state.endReason != null && state.endReason != EndReason.ENDED
+        Text(
+            status,
+            color = if (ended) Color(0xFFFF9C9C) else Color.White.copy(alpha = 0.78f),
+            style = MaterialTheme.typography.titleSmall,
+        )
         if (group && state.phase == Phase.ACTIVE) {
             Text(
                 stringResource(R.string.participants_count, Persian.digits(state.active.size + 1)),
-                color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp,
+                color = Color.White.copy(alpha = 0.55f), style = MaterialTheme.typography.labelMedium,
             )
         }
         if (state.poorConnection && state.phase == Phase.ACTIVE) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             Row(
-                Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFB45309).copy(alpha = 0.85f)).padding(horizontal = 12.dp, vertical = 4.dp),
+                Modifier.clip(CircleShape).background(Warning.copy(alpha = 0.18f))
+                    .border(1.dp, Warning.copy(alpha = 0.35f), CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.SignalCellularAlt1Bar, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.poor_connection), color = Color.White, fontSize = 12.sp)
+                Icon(Icons.Filled.SignalCellularAlt1Bar, null, tint = Warning, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.poor_connection), color = Color(0xFFFFD48A), style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -320,17 +349,35 @@ private fun TopInfo(state: CallState, single: Participant?, group: Boolean, onAd
 @Composable
 private fun BigAvatar(p: Participant, state: CallState) {
     val pulsing = state.phase == Phase.OUTGOING || state.phase == Phase.INCOMING || state.phase == Phase.CONNECTING
-    val t = rememberInfiniteTransition(label = "pulse")
-    val scale by t.animateFloat(1f, if (pulsing) 1.12f else 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "s")
+    val t = rememberInfiniteTransition(label = "ripple")
+    val progress by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "p")
+    val avatarSize = 136.dp
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Box(contentAlignment = Alignment.Center) {
-            Box(Modifier.size(170.dp).scale(scale).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)))
-            Avatar(p.name, p.id, 132.dp)
+        Box(
+            Modifier.size(280.dp).drawBehind {
+                val base = avatarSize.toPx() / 2f
+                val maxR = size.minDimension / 2f
+                if (pulsing) {
+                    // Three staggered rings expanding outward and fading.
+                    for (i in 0 until 3) {
+                        val f = (progress + i / 3f) % 1f
+                        val r = base + (maxR - base) * FastOutSlowInEasing.transform(f)
+                        drawCircle(Color.White.copy(alpha = 0.16f * (1f - f)), radius = r)
+                    }
+                } else {
+                    drawCircle(Color.White.copy(alpha = 0.06f), radius = base + 18.dp.toPx())
+                }
+                drawCircle(Color.White.copy(alpha = 0.18f), radius = base + 4.dp.toPx(), style = Stroke(1.5.dp.toPx()))
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            Avatar(p.name, p.id, avatarSize)
             if (!p.micOn && state.phase == Phase.ACTIVE) {
                 Box(
-                    Modifier.align(Alignment.BottomEnd).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)),
+                    Modifier.align(Alignment.Center).offset(x = 48.dp, y = 48.dp).size(38.dp).clip(CircleShape)
+                        .background(CallBg).padding(3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Filled.MicOff, stringResource(R.string.muted_badge), tint = Color.White, modifier = Modifier.size(20.dp)) }
+                ) { Icon(Icons.Filled.MicOff, stringResource(R.string.muted_badge), tint = Color.White, modifier = Modifier.size(18.dp)) }
             }
         }
     }
@@ -340,13 +387,14 @@ private fun BigAvatar(p: Participant, state: CallState) {
 private fun GroupGrid(others: List<Participant>, localTrack: VideoTrack?, state: CallState) {
     val tiles: List<Participant?> = others + listOf(null) // null = me
     val rows = tiles.chunked(2)
-    Column(Modifier.fillMaxSize().systemBarsPadding().padding(top = 120.dp, bottom = 120.dp, start = 6.dp, end = 6.dp)) {
+    Column(Modifier.fillMaxSize().systemBarsPadding().padding(top = 130.dp, bottom = 120.dp, start = 8.dp, end = 8.dp)) {
         rows.forEach { row ->
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 row.forEach { p ->
                     Box(
-                        Modifier.weight(1f).fillMaxSize().padding(3.dp).clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = 0.06f)),
+                        Modifier.weight(1f).fillMaxSize().padding(4.dp).clip(RoundedCornerShape(22.dp))
+                            .background(CallGlass)
+                            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(22.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (p == null) {
@@ -377,8 +425,8 @@ private fun GroupGrid(others: List<Participant>, localTrack: VideoTrack?, state:
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.TileLabel(name: String, muted: Boolean, poor: Boolean) {
     Row(
-        Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(8.dp))
-            .background(Color.Black.copy(alpha = 0.5f)).padding(horizontal = 8.dp, vertical = 3.dp),
+        Modifier.align(Alignment.BottomStart).padding(10.dp).clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (muted) {
@@ -387,7 +435,7 @@ private fun androidx.compose.foundation.layout.BoxScope.TileLabel(name: String, 
         if (poor) {
             Icon(Icons.Filled.SignalCellularAlt1Bar, null, tint = Color(0xFFFBBF24), modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp))
         }
-        Text(name, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(name, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -407,8 +455,9 @@ private fun DraggablePreview(track: VideoTrack, mirror: Boolean, controlsVisible
             Modifier
                 .offset { IntOffset(pos.x.roundToInt() + with(density) { 12.dp.roundToPx() }, y.roundToInt()) }
                 .size(w, h)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(20.dp))
                 .background(Color.Black)
+                .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
                 .pointerInput(maxX, maxY) {
                     detectDragGestures(
                         onDragEnd = {
@@ -435,9 +484,11 @@ private fun Banner(text: String) {
     Text(
         text,
         color = Color.White,
+        style = MaterialTheme.typography.bodyMedium,
         textAlign = TextAlign.Center,
-        modifier = Modifier.padding(6.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.6f))
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+        modifier = Modifier.padding(6.dp).clip(RoundedCornerShape(18.dp)).background(CallGlass.copy(alpha = 0.92f))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
     )
 }
 
@@ -461,9 +512,10 @@ private fun NoticeToast(state: CallState, modifier: Modifier) {
 @Composable
 private fun InCallControls(state: CallState, a: CallActions) {
     Row(
-        Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(36.dp)).background(Color(0xFF1F2C2A).copy(alpha = 0.92f))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(40.dp)).background(CallGlass.copy(alpha = 0.92f))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(40.dp))
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (state.camOn) {
@@ -503,7 +555,11 @@ private fun InCallControls(state: CallState, a: CallActions) {
                 a.toggleSpeaker, tint = if (state.audioRoute == AudioRoute.SPEAKER) Color.Black else Color.White,
             )
         }
-        RoundIcon(Icons.Filled.CallEnd, stringResource(R.string.end_call), Danger, a.hangup)
+        // Wider pill so the destructive action stands apart from the toggles.
+        Box(
+            Modifier.size(width = 72.dp, height = 56.dp).clip(CircleShape).background(Danger).clickable(onClick = a.hangup),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Filled.CallEnd, stringResource(R.string.end_call), tint = Color.White, modifier = Modifier.size(28.dp)) }
     }
 }
 
@@ -513,10 +569,10 @@ private fun IncomingControls(state: CallState, a: CallActions) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 48.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             LabeledButton(Icons.Filled.CallEnd, stringResource(R.string.decline), Danger, a.decline)
             val t = rememberInfiniteTransition(label = "accept")
-            val bounce by t.animateFloat(0f, -10f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "b")
+            val halo by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "h")
             LabeledButton(
                 if (state.video) Icons.Filled.Videocam else Icons.Filled.Call, stringResource(R.string.accept), Accent, a.accept,
-                Modifier.offset { IntOffset(0, bounce.roundToInt()) },
+                halo = halo,
             )
         }
     }
@@ -533,11 +589,19 @@ private fun EndedControls(state: CallState, a: CallActions) {
 }
 
 @Composable
-private fun LabeledButton(icon: ImageVector, label: String, bg: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun LabeledButton(icon: ImageVector, label: String, bg: Color, onClick: () -> Unit, modifier: Modifier = Modifier, halo: Float? = null) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier) {
-        RoundIcon(icon, label, bg, onClick, 68.dp)
-        Spacer(Modifier.height(8.dp))
-        Text(label, color = Color.White, fontSize = 14.sp)
+        Box(
+            Modifier.size(72.dp).drawBehind {
+                if (halo != null) {
+                    val r = size.minDimension / 2f
+                    drawCircle(bg.copy(alpha = 0.45f * (1f - halo)), radius = r * (1f + 0.55f * halo))
+                }
+            },
+            contentAlignment = Alignment.Center,
+        ) { RoundIcon(icon, label, bg, onClick, 72.dp) }
+        Spacer(Modifier.height(10.dp))
+        Text(label, color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -555,7 +619,7 @@ private fun RoundIcon(
         modifier.size(size).clip(CircleShape).background(bg).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, label, tint = tint, modifier = Modifier.size(size * 0.45f))
+        Icon(icon, label, tint = tint, modifier = Modifier.size(size * 0.42f))
     }
 }
 
@@ -571,32 +635,37 @@ private fun PipContent(state: CallState, single: Participant?, localTrack: Video
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddParticipantDialog(state: CallState, a: CallActions, onDismiss: () -> Unit) {
     var users by remember { mutableStateOf<List<OnlineUser>?>(null) }
     LaunchedEffect(Unit) { users = a.loadUsers() ?: emptyList() }
     val inCall = state.active.map { it.id }.toSet()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.add_participant)) },
-        text = {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
+            Text(
+                stringResource(R.string.add_participant), style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+            )
             val list = users.orEmpty().filter { it.id !in inCall }
-            if (users != null && list.isEmpty()) Text(stringResource(R.string.no_online_users))
-            LazyColumn(Modifier.height(300.dp)) {
+            if (users != null && list.isEmpty()) {
+                EmptyState(Icons.Filled.PeopleOutline, stringResource(R.string.no_online_title), stringResource(R.string.no_online_body))
+            }
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp).padding(top = 8.dp)) {
                 items(list, key = { it.id }) { u ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))
                             .clickable { a.addParticipant(Peer(u.id, u.name)); onDismiss() }
-                            .padding(vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Avatar(u.name, u.id, 40.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Text(u.name, style = MaterialTheme.typography.bodyLarge)
+                        Avatar(u.name, u.id, 44.dp)
+                        Spacer(Modifier.width(16.dp))
+                        Text(u.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Filled.PersonAdd, null, tint = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
-    )
+        }
+    }
 }
