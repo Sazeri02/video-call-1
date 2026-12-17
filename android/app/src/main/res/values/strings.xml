@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">دیدار</string>
+
+    <!-- Onboarding -->
+    <string name="welcome_title">به دیدار خوش آمدید</string>
+    <string name="welcome_subtitle">تماس صوتی و تصویری رایگان، حتی با اینترنت ضعیف</string>
+    <string name="your_name">نام شما</string>
+    <string name="name_hint">مثلاً: سارا</string>
+    <string name="enter">ورود</string>
+    <string name="name_required">لطفاً نام خود را وارد کنید</string>
+    <string name="connecting_server">در حال اتصال به سرور…</string>
+    <string name="permissions_note">برای برقراری تماس، دسترسی به دوربین، میکروفون و اعلان‌ها لازم است.</string>
+
+    <!-- Home -->
+    <string name="tab_online">آنلاین‌ها</string>
+    <string name="tab_calls">تماس‌ها</string>
+    <string name="search">جست‌وجو</string>
+    <string name="search_hint">جست‌وجوی نام…</string>
+    <string name="settings">تنظیمات</string>
+    <string name="no_online_users">فعلاً کس دیگری آنلاین نیست.\nبرنامه را برای دوستانتان بفرستید تا با نامشان وارد شوند.</string>
+    <string name="no_calls">هنوز تماسی نداشته‌اید</string>
+    <string name="online">آنلاین</string>
+    <string name="offline_banner">اتصال به سرور برقرار نیست؛ در حال تلاش دوباره…</string>
+    <string name="voice_call">تماس صوتی</string>
+    <string name="video_call">تماس تصویری</string>
+    <string name="new_group_call">تماس گروهی</string>
+    <string name="group_call_pick">حداکثر %1$s نفر را انتخاب کنید</string>
+    <string name="start_voice">شروع تماس صوتی</string>
+    <string name="start_video">شروع تماس تصویری</string>
+    <string name="cancel">انصراف</string>
+    <string name="clear_log">پاک کردن فهرست تماس‌ها</string>
+    <string name="clear_log_confirm">همهٔ تماس‌ها از فهرست پاک شوند؟</string>
+    <string name="delete">پاک کردن</string>
+    <string name="call_back">تماس مجدد</string>
+
+    <!-- Call log -->
+    <string name="log_outgoing">خروجی</string>
+    <string name="log_incoming">ورودی</string>
+    <string name="log_missed">بی‌پاسخ</string>
+    <string name="log_declined">رد شده</string>
+    <string name="today">امروز</string>
+    <string name="yesterday">دیروز</string>
+
+    <!-- Settings -->
+    <string name="settings_name">نام نمایشی</string>
+    <string name="settings_data_saver">مصرف دادهٔ کمتر در تماس</string>
+    <string name="settings_data_saver_desc">کیفیت تصویر و صدا را برای اینترنت بسیار ضعیف یا حجمی پایین می‌آورد.</string>
+    <string name="settings_server">نشانی سرور</string>
+    <string name="settings_server_desc">فقط در صورت راه‌اندازی سرور شخصی تغییر دهید.</string>
+    <string name="settings_battery">دریافت تماس در پس‌زمینه</string>
+    <string name="settings_battery_desc">برای اینکه تماس‌ها حتی وقتی برنامه بسته است زنگ بخورند، بهینه‌سازی باتری را برای دیدار غیرفعال کنید.</string>
+    <string name="settings_battery_button">غیرفعال‌سازی بهینه‌سازی باتری</string>
+    <string name="settings_battery_ok">فعال است ✓</string>
+    <string name="save">ذخیره</string>
+    <string name="settings_about">نسخه %1$s</string>
+
+    <!-- Call states -->
+    <string name="incoming_voice">تماس صوتی ورودی</string>
+    <string name="incoming_video">تماس تصویری ورودی</string>
+    <string name="incoming_group_voice">تماس صوتی گروهی ورودی</string>
+    <string name="incoming_group_video">تماس تصویری گروهی ورودی</string>
+    <string name="state_calling">در حال تماس…</string>
+    <string name="state_ringing">در حال زنگ خوردن…</string>
+    <string name="state_connecting">در حال برقراری ارتباط…</string>
+    <string name="state_reconnecting">در حال اتصال مجدد…</string>
+    <string name="state_ended">تماس پایان یافت</string>
+    <string name="state_busy">مشغول است</string>
+    <string name="state_declined">تماس رد شد</string>
+    <string name="state_no_answer">پاسخ نداد</string>
+    <string name="state_unavailable">در دسترس نیست</string>
+    <string name="state_failed">برقراری تماس ممکن نشد</string>
+    <string name="state_on_hold">در انتظار</string>
+    <string name="end_to_end">رمزگذاری‌شده سرتاسری</string>
+    <string name="accept">پاسخ</string>
+    <string name="decline">رد تماس</string>
+    <string name="end_call">پایان تماس</string>
+    <string name="mute">بی‌صدا</string>
+    <string name="unmute">باصدا</string>
+    <string name="speaker">بلندگو</string>
+    <string name="bluetooth">بلوتوث</string>
+    <string name="earpiece">گوشی</string>
+    <string name="camera_on">روشن کردن دوربین</string>
+    <string name="camera_off">خاموش کردن دوربین</string>
+    <string name="flip_camera">چرخش دوربین</string>
+    <string name="add_participant">افزودن فرد</string>
+    <string name="you">شما</string>
+    <string name="muted_badge">بی‌صدا</string>
+    <string name="camera_off_badge">دوربین خاموش است</string>
+    <string name="poor_connection">اتصال ضعیف</string>
+    <string name="video_paused_bandwidth">به‌دلیل اتصال ضعیف، تصویر موقتاً متوقف شد</string>
+    <string name="your_video_paused">اتصال شما ضعیف است؛ فقط صدا ارسال می‌شود</string>
+    <string name="switch_to_video_q">تغییر به تماس تصویری؟</string>
+    <string name="switch_to_video_ask">%1$s می‌خواهد به تماس تصویری تغییر دهد.</string>
+    <string name="switch_action">تغییر</string>
+    <string name="video_request_sent">درخواست تماس تصویری فرستاده شد…</string>
+    <string name="video_request_declined">درخواست تماس تصویری رد شد</string>
+    <string name="call_again">تماس دوباره</string>
+    <string name="close">بستن</string>
+    <string name="joined">%1$s به تماس پیوست</string>
+    <string name="left">%1$s تماس را ترک کرد</string>
+    <string name="tap_to_return">برای بازگشت به تماس لمس کنید</string>
+    <string name="group_full">ظرفیت تماس گروهی تکمیل است</string>
+    <string name="permission_needed">برای تماس، دسترسی به میکروفون (و دوربین برای تماس تصویری) لازم است.</string>
+    <string name="already_in_call">در حال حاضر در تماس هستید</string>
+    <string name="participants_count">%1$s نفر</string>
+
+    <!-- Notifications -->
+    <string name="channel_incoming">تماس‌های ورودی</string>
+    <string name="channel_ongoing">تماس در جریان</string>
+    <string name="channel_presence">آماده‌به‌کار</string>
+    <string name="channel_missed">تماس‌های بی‌پاسخ</string>
+    <string name="presence_notification">آمادهٔ دریافت تماس</string>
+    <string name="ongoing_voice">تماس صوتی در جریان</string>
+    <string name="ongoing_video">تماس تصویری در جریان</string>
+    <string name="missed_call_from">تماس بی‌پاسخ از %1$s</string>
+    <string name="missed_voice">تماس صوتی بی‌پاسخ</string>
+    <string name="missed_video">تماس تصویری بی‌پاسخ</string>
+    <string name="hang_up">قطع</string>
+</resources>
